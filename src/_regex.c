@@ -532,6 +532,7 @@ typedef struct RE_State {
     BOOL match_all; /* Whether to match all of the string ('fullmatch'). */
     BOOL found_match; /* Whether a POSIX match has been found. */
     BOOL is_fuzzy; /* Whether the pattern is fuzzy. */
+    PyObject* context_eval_func; /* Context evaluation function for dynamic fuzzy matching */
 } RE_State;
 
 /* The PatternObject created from a regular expression. */
@@ -541,6 +542,7 @@ typedef struct PatternObject {
     Py_ssize_t flags; /* Flags used when compiling pattern source. */
     PyObject* packed_code_list;
     PyObject* weakreflist; /* List of weak references */
+    PyObject* context_eval_func; /* Context evaluation function for dynamic fuzzy matching */
     /* Nodes into which the regular expression is compiled. */
     RE_Node* start_node;
     RE_Node* start_test;
@@ -9634,19 +9636,96 @@ Py_LOCAL_INLINE(BOOL) insertion_permitted(RE_State* state, RE_Node* fuzzy_node,
     RE_CODE* values;
     size_t error_count;
     size_t cost;
+    BOOL result;
 
     values = fuzzy_node->values;
     error_count = total_errors(fuzzy_counts);
     cost = total_cost(fuzzy_counts, fuzzy_node);
 
-    return fuzzy_counts[RE_FUZZY_INS] < values[RE_FUZZY_VAL_MAX_INS] &&
+    result = fuzzy_counts[RE_FUZZY_INS] < values[RE_FUZZY_VAL_MAX_INS] &&
       error_count < values[RE_FUZZY_VAL_MAX_ERR] && cost +
       values[RE_FUZZY_VAL_INS_COST] <= values[RE_FUZZY_VAL_MAX_COST] &&
       error_count < state->max_errors;
+
+    /* If context evaluation function exists, call it to adjust the result */
+    if (result && (state->context_eval_func != NULL || state->pattern->context_eval_func != NULL)) {
+                /* Use the pattern's context_eval_func if no state-specific function is set */
+                PyObject* eval_func = (state->context_eval_func != NULL) ? state->context_eval_func : state->pattern->context_eval_func;
+        /* Get the current matched context */
+        Py_ssize_t start = state->match_pos;
+        Py_ssize_t end = state->text_pos;
+        PyObject* context_str;
+        PyObject* args;
+        PyObject* kwargs = NULL;
+        PyObject* func_result;
+
+        /* Acquire the GIL since we're calling Python code */
+        acquire_GIL(state);
+
+        /* Extract the context string from current match */
+        context_str = PyUnicode_Substring(state->string, start, end);
+        if (context_str == NULL) {
+            PyErr_Clear();
+            release_GIL(state);
+            return result;
+        }
+
+        /* Prepare arguments for the context function */
+        args = PyTuple_New(5);
+        if (args == NULL) {
+            Py_DECREF(context_str);
+            PyErr_Clear();
+            release_GIL(state);
+            return result;
+        }
+
+        PyTuple_SetItem(args, 0, context_str); /* Steals reference */
+        PyTuple_SetItem(args, 1, PyLong_FromSize_t(fuzzy_counts[RE_FUZZY_DEL]));
+        PyTuple_SetItem(args, 2, PyLong_FromSize_t(fuzzy_counts[RE_FUZZY_INS]));
+        PyTuple_SetItem(args, 3, PyLong_FromSize_t(fuzzy_counts[RE_FUZZY_SUB]));
+        PyTuple_SetItem(args, 4, PyLong_FromSize_t(error_count));
+
+        /* Call the context evaluation function */
+        func_result = PyObject_Call(eval_func, args, kwargs);
+        Py_DECREF(args);
+
+        if (func_result != NULL) {
+            /* If the result is a boolean, use it to override the result */
+            if (PyBool_Check(func_result)) {
+                result = PyObject_IsTrue(func_result);
+            }
+            /* If the result is a tuple, it should contain new max thresholds */
+            else if (PyTuple_Check(func_result)) {
+                Py_ssize_t tuple_len = PyTuple_Size(func_result);
+                if (tuple_len >= 1) {
+                    PyObject* item = PyTuple_GetItem(func_result, 0);
+                    if (PyLong_Check(item)) {
+                        size_t new_max_ins = PyLong_AsSize_t(item);
+                        result = result && fuzzy_counts[RE_FUZZY_INS] < new_max_ins;
+                    }
+                }
+                if (tuple_len >= 2) {
+                    PyObject* item = PyTuple_GetItem(func_result, 1);
+                    if (PyLong_Check(item)) {
+                        size_t new_max_err = PyLong_AsSize_t(item);
+                        result = result && error_count < new_max_err;
+                    }
+                }
+            }
+            Py_DECREF(func_result);
+        }
+        else {
+            PyErr_Clear();
+        }
+
+        release_GIL(state);
+    }
+
+    return result;
 }
 
 /* Checks whether the errors are within the fuzzy constraints. */
-Py_LOCAL_INLINE(BOOL) fuzzy_within_constraints(size_t* fuzzy_counts, RE_Node*
+Py_LOCAL_INLINE(BOOL) fuzzy_within_constraints(RE_State* state, size_t* fuzzy_counts, RE_Node* 
   fuzzy_node, size_t max_errors) {
     RE_CODE* values;
     size_t del_count;
@@ -9678,8 +9757,97 @@ Py_LOCAL_INLINE(BOOL) fuzzy_within_constraints(size_t* fuzzy_counts, RE_Node*
     if (err_count > max_errors)
         return FALSE;
 
-    return total_cost(fuzzy_counts, fuzzy_node) <=
-      values[RE_FUZZY_VAL_MAX_COST];
+    BOOL result = total_cost(fuzzy_counts, fuzzy_node) <= values[RE_FUZZY_VAL_MAX_COST];
+
+    /* If context evaluation function exists, call it to adjust the result */
+    if (result && (state->context_eval_func != NULL || state->pattern->context_eval_func != NULL)) {
+                /* Use the pattern's context_eval_func if no state-specific function is set */
+                PyObject* eval_func = (state->context_eval_func != NULL) ? state->context_eval_func : state->pattern->context_eval_func;
+        /* Get the current matched context */
+        Py_ssize_t start = state->match_pos;
+        Py_ssize_t end = state->text_pos;
+        PyObject* context_str;
+        PyObject* args;
+        PyObject* kwargs = NULL;
+        PyObject* func_result;
+
+        /* Acquire the GIL since we're calling Python code */
+        acquire_GIL(state);
+
+        /* Extract the context string from current match */
+        context_str = PyUnicode_Substring(state->string, start, end);
+        if (context_str == NULL) {
+            PyErr_Clear();
+            release_GIL(state);
+            return result;
+        }
+
+        /* Prepare arguments for the context function */
+        args = PyTuple_New(5);
+        if (args == NULL) {
+            Py_DECREF(context_str);
+            PyErr_Clear();
+            release_GIL(state);
+            return result;
+        }
+
+        PyTuple_SetItem(args, 0, context_str); /* Steals reference */
+        PyTuple_SetItem(args, 1, PyLong_FromSize_t(del_count));
+        PyTuple_SetItem(args, 2, PyLong_FromSize_t(ins_count));
+        PyTuple_SetItem(args, 3, PyLong_FromSize_t(sub_count));
+        PyTuple_SetItem(args, 4, PyLong_FromSize_t(err_count));
+
+        /* Call the context evaluation function */
+        func_result = PyObject_Call(eval_func, args, kwargs);
+        Py_DECREF(args);
+
+        if (func_result != NULL) {
+            /* If the result is a boolean, use it to override the result */
+            if (PyBool_Check(func_result)) {
+                result = PyObject_IsTrue(func_result);
+            }
+            /* If the result is a tuple, it should contain new thresholds */
+            else if (PyTuple_Check(func_result)) {
+                Py_ssize_t tuple_len = PyTuple_Size(func_result);
+                if (tuple_len >= 1) {
+                    PyObject* item = PyTuple_GetItem(func_result, 0);
+                    if (PyLong_Check(item)) {
+                        size_t new_max_ins = PyLong_AsSize_t(item);
+                        result = result && (ins_count <= new_max_ins);
+                    }
+                }
+                if (tuple_len >= 2) {
+                    PyObject* item = PyTuple_GetItem(func_result, 1);
+                    if (PyLong_Check(item)) {
+                        size_t new_max_err = PyLong_AsSize_t(item);
+                        result = result && (err_count <= new_max_err);
+                    }
+                }
+                if (tuple_len >= 3) {
+                    PyObject* item = PyTuple_GetItem(func_result, 2);
+                    if (PyLong_Check(item)) {
+                        size_t new_max_del = PyLong_AsSize_t(item);
+                        result = result && (del_count <= new_max_del);
+                    }
+                }
+                if (tuple_len >= 4) {
+                    PyObject* item = PyTuple_GetItem(func_result, 3);
+                    if (PyLong_Check(item)) {
+                        size_t new_max_sub = PyLong_AsSize_t(item);
+                        result = result && (sub_count <= new_max_sub);
+                    }
+                }
+            }
+            Py_DECREF(func_result);
+        }
+        else {
+            PyErr_Clear();
+        }
+
+        release_GIL(state);
+    }
+
+    return result;
 }
 
 /* Checks whether we've reached the end of the text during a fuzzy partial
@@ -12395,7 +12563,7 @@ advance:
              */
 
             /* Are the inner constraints OK? */
-            if (!fuzzy_within_constraints(state->fuzzy_counts,
+            if (!fuzzy_within_constraints(state, state->fuzzy_counts,
               state->fuzzy_node, state->max_errors))
                 goto backtrack;
 
@@ -22448,6 +22616,7 @@ static PyMethodDef pattern_methods[] = {
     {"__class_getitem__", (PyCFunction)Py_GenericAlias, METH_O|METH_CLASS,
       PyDoc_STR("See PEP 585")},
 #endif
+    {"set_context_eval", (PyCFunction)pattern_set_context_eval, METH_VARARGS|METH_KEYWORDS},
     {NULL, NULL}
 };
 
@@ -22495,6 +22664,7 @@ static void pattern_dealloc(PyObject* self_) {
     Py_XDECREF(self->pattern);
     Py_XDECREF(self->groupindex);
     Py_XDECREF(self->indexgroup);
+    Py_XDECREF(self->context_eval_func);
 
     for (partial_side = 0; partial_side < 2; partial_side++) {
         if (self->partial_named_lists[partial_side]) {
@@ -22898,6 +23068,31 @@ static PyObject* pattern_pickled_data(PyObject* self_) {
       self->required_chars, self->req_flags, self->public_group_count);
 
     return pickled_data;
+}
+
+/* PatternObject's 'set_context_eval' method. */
+static PyObject* pattern_set_context_eval(PyObject* self_, PyObject* args, PyObject* kwargs) {
+    PatternObject* self;
+    PyObject* func = NULL;
+
+    self = (PatternObject*)self_;
+
+    /* Parse arguments */
+    static char* kwlist[] = {"func", NULL};
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "|O", kwlist, &func)) {
+        return NULL;
+    }
+
+    /* Update context_eval_func */
+    Py_XDECREF(self->context_eval_func);
+    if (func != NULL && func != Py_None) {
+        Py_INCREF(func);
+        self->context_eval_func = func;
+    } else {
+        self->context_eval_func = NULL;
+    }
+
+    Py_RETURN_NONE;
 }
 
 static PyGetSetDef pattern_getset[] = {

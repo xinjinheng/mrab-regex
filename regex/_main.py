@@ -233,7 +233,7 @@ This module also defines an exception 'error'.
 
 # Public symbols.
 __all__ = ["cache_all", "compile", "DEFAULT_VERSION", "escape", "findall",
-  "finditer", "fullmatch", "match", "purge", "search", "split", "splititer",
+  "finditer", "fullmatch", "match", "purge", "search", "set_context_eval", "split", "splititer",
   "sub", "subf", "subfn", "subn", "template", "Scanner", "A", "ASCII", "B",
   "BESTMATCH", "D", "DEBUG", "E", "ENHANCEMATCH", "S", "DOTALL", "F",
   "FULLCASE", "I", "IGNORECASE", "L", "LOCALE", "M", "MULTILINE", "P", "POSIX",
@@ -373,6 +373,10 @@ def cache_all(value=True):
 def template(pattern, flags=0):
     "Compile a template pattern, returning a pattern object."
     return _compile(pattern, flags | TEMPLATE, False, {}, False)
+
+def set_context_eval(pattern, func):
+    "Set a context evaluation function for a compiled pattern."
+    pattern.set_context_eval(func)
 
 def escape(pattern, special_only=True, literal_spaces=False):
     """Escape a string for use as a literal in a pattern. If special_only is
