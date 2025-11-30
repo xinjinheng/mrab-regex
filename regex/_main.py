@@ -729,6 +729,175 @@ Pattern = type(_pat)
 Match = type(_pat.match(''))
 del _pat
 
+# Import the UnicodeSegment class
+from ._unicode_segmentation import UnicodeSegment, SegmentType
+
+# Add the SEGMENT flag
+SEGMENT = 0x80000000
+
+# Update the __all__ list
+__all__.extend(['SEGMENT', 'UnicodeSegment', 'SegmentType', 'compile_segment'])
+
+# Add the compile_segment function
+def compile_segment(pattern, segment_type=SegmentType.WORD, flags=0, **kwargs):
+    """Compile a regular expression pattern with Unicode segmentation rules."""
+    pattern_obj = _compile(pattern, flags, ignore_unused=False, kwargs=kwargs, cache_it=True)
+    
+    # Add segment matching methods to the pattern object
+    pattern_obj.segment_type = segment_type
+    pattern_obj.segment_match = _segment_match
+    pattern_obj.segment_search = _segment_search
+    pattern_obj.segment_finditer = _segment_finditer
+    pattern_obj.segment_findall = _segment_findall
+    pattern_obj.segment_sub = _segment_sub
+    pattern_obj.segment_subn = _segment_subn
+    
+    return pattern_obj
+
+# Segment match method
+def _segment_match(self, string, pos=0, endpos=None, segment_type=None, concurrent=None, timeout=None):
+    """Try to match the pattern at the beginning of a Unicode segment."""
+    segment_type = segment_type or self.segment_type
+    segmenter = UnicodeSegment(segment_type)
+    segments = segmenter.get_segments(string[pos:endpos])
+    
+    for i, segment in enumerate(segments):
+        if pos + len(segment) > endpos:
+            break
+            
+        match = self.match(segment, concurrent=concurrent, timeout=timeout)
+        if match:
+            # Add segment info to the match object
+            match._segment_info = {
+                'segment_index': i,
+                'segment_text': segment,
+                'start': pos + match.start(),
+                'end': pos + match.end(),
+                'segment_start': pos,
+                'segment_end': pos + len(segment),
+                'segment_type': segment_type.value
+            }
+            return match
+        
+        pos += len(segment)
+    
+    return None
+
+# Segment search method
+def _segment_search(self, string, pos=0, endpos=None, segment_type=None, concurrent=None, timeout=None):
+    """Search the string for the first occurrence of the pattern in a Unicode segment."""
+    segment_type = segment_type or self.segment_type
+    segmenter = UnicodeSegment(segment_type)
+    segments = segmenter.get_segments(string[pos:endpos])
+    
+    for i, segment in enumerate(segments):
+        if pos + len(segment) > endpos:
+            break
+            
+        match = self.search(segment, concurrent=concurrent, timeout=timeout)
+        if match:
+            # Add segment info to the match object
+            match._segment_info = {
+                'segment_index': i,
+                'segment_text': segment,
+                'start': pos + match.start(),
+                'end': pos + match.end(),
+                'segment_start': pos,
+                'segment_end': pos + len(segment),
+                'segment_type': segment_type.value
+            }
+            return match
+        
+        pos += len(segment)
+    
+    return None
+
+# Segment finditer method
+def _segment_finditer(self, string, pos=0, endpos=None, segment_type=None, concurrent=None, timeout=None, overlapped=False):
+    """Return an iterator yielding match objects for each match in a Unicode segment."""
+    segment_type = segment_type or self.segment_type
+    segmenter = UnicodeSegment(segment_type)
+    segments = segmenter.get_segments(string[pos:endpos])
+    
+    for i, segment in enumerate(segments):
+        if pos + len(segment) > endpos:
+            break
+            
+        for match in self.finditer(segment, concurrent=concurrent, timeout=timeout, overlapped=overlapped):
+            # Add segment info to the match object
+            match._segment_info = {
+                'segment_index': i,
+                'segment_text': segment,
+                'start': pos + match.start(),
+                'end': pos + match.end(),
+                'segment_start': pos,
+                'segment_end': pos + len(segment),
+                'segment_type': segment_type.value
+            }
+            yield match
+        
+        pos += len(segment)
+
+# Segment findall method
+def _segment_findall(self, string, pos=0, endpos=None, segment_type=None, concurrent=None, timeout=None, overlapped=False):
+    """Return a list of all non-overlapping matches in a Unicode segment."""
+    return [match for match in self.segment_finditer(string, pos, endpos, segment_type, concurrent, timeout, overlapped)]
+
+# Segment sub method
+def _segment_sub(self, repl, string, count=0, pos=0, endpos=None, segment_type=None, concurrent=None, timeout=None):
+    """Replace all occurrences of the pattern in a Unicode segment with repl."""
+    segment_type = segment_type or self.segment_type
+    segmenter = UnicodeSegment(segment_type)
+    segments = segmenter.get_segments(string[pos:endpos])
+    
+    result = []
+    for i, segment in enumerate(segments):
+        if pos + len(segment) > endpos:
+            break
+            
+        if count <= 0:
+            # Replace all occurrences in the segment
+            replaced = self.sub(repl, segment, concurrent=concurrent, timeout=timeout)
+        else:
+            # Replace up to count occurrences
+            replaced = self.sub(repl, segment, count, concurrent=concurrent, timeout=timeout)
+            count -= replaced.count(repl)  # Assuming repl is the replacement string
+        
+        result.append(replaced)
+        pos += len(segment)
+    
+    return ''.join(result)
+
+# Segment subn method
+def _segment_subn(self, repl, string, count=0, pos=0, endpos=None, segment_type=None, concurrent=None, timeout=None):
+    """Same as sub, but return a tuple (new_string, number_of_subs_made)."""
+    segment_type = segment_type or self.segment_type
+    segmenter = UnicodeSegment(segment_type)
+    segments = segmenter.get_segments(string[pos:endpos])
+    
+    result = []
+    subs_made = 0
+    for i, segment in enumerate(segments):
+        if pos + len(segment) > endpos:
+            break
+            
+        if count <= 0:
+            # Replace all occurrences in the segment
+            replaced, subs = self.subn(repl, segment, concurrent=concurrent, timeout=timeout)
+        else:
+            # Replace up to count occurrences
+            replaced, subs = self.subn(repl, segment, count, concurrent=concurrent, timeout=timeout)
+            count -= subs
+        
+        result.append(replaced)
+        subs_made += subs
+        pos += len(segment)
+    
+    return ''.join(result), subs_made
+
+# Add the segment_info attribute to the Match class
+Match.segment_info = property(lambda self: self._segment_info)
+
 # Make Pattern public for typing annotations.
 __all__.append("Pattern")
 __all__.append("Match")
@@ -743,4 +912,4 @@ import copyreg as _copy_reg
 def _pickle(pattern):
     return _regex.compile, pattern._pickled_data
 
-_copy_reg.pickle(Pattern, _pickle)
+_copy_reg.pickle(Pattern, _pickle)
