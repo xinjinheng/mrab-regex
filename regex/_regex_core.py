@@ -15,6 +15,7 @@
 
 import enum
 import string
+import sys
 import unicodedata
 from collections import defaultdict
 
@@ -4445,6 +4446,36 @@ def _check_group_features(info, parsed):
     info.call_refs = call_refs
     info.additional_groups = additional_groups
 
+def _regex_exception_handler(fatal=False, default_return=None):
+    """异常捕获装饰器
+
+    参数:
+        fatal: 是否为致命异常，True表示记录日志后重新抛出，False表示记录日志后返回默认值
+        default_return: 非致命异常的默认返回值
+    """
+    def decorator(func):
+        def wrapper(*args, **kwargs):
+            try:
+                return func(*args, **kwargs)
+            except Exception as e:
+                # 捕获所有异常
+                import traceback
+                
+                # 打印详细的错误信息到stderr
+                traceback.print_exc(file=sys.stderr)
+                
+                # 处理异常
+                if fatal:
+                    # 致命异常，重新抛出
+                    raise
+                else:
+                    # 非致命异常，返回默认值
+                    return default_return
+        return wrapper
+    return decorator
+
+
+@_regex_exception_handler(fatal=True, default_return=(0, (), 0))
 def _get_required_string(parsed, flags):
     "Gets the required string and related info of a parsed pattern."
 
