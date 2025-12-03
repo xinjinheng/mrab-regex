@@ -243,9 +243,73 @@ __all__ = ["cache_all", "compile", "DEFAULT_VERSION", "escape", "findall",
 
 __version__ = "2025.11.3"
 
+# 导入日志和异常处理模块
+import sys
+import traceback
+from .regex_log import log_exception
+from .regex_exception import wrap_exception, RegexRuntimeError
+
+
+def _regex_exception_handler(fatal=False, default_return=None):
+    """异常捕获装饰器
+
+    参数:
+        fatal: 是否为致命异常，True表示记录日志后重新抛出，False表示记录日志后返回默认值
+        default_return: 非致命异常的默认返回值
+    """
+    def decorator(func):
+        def wrapper(*args, **kwargs):
+            try:
+                return func(*args, **kwargs)
+            except Exception as e:
+                # 捕获所有异常
+                import traceback
+                
+                # 打印详细的错误信息到stderr
+                traceback.print_exc(file=sys.stderr)
+                
+                # 处理异常
+                if fatal:
+                    # 致命异常，重新抛出
+                    raise
+                else:
+                    # 非致命异常，返回默认值
+                    return default_return
+        return wrapper
+    return decorator
+
+
+def _regex_method_exception_handler(fatal=False, default_return=None):
+    """方法异常捕获装饰器
+
+    用于装饰类的方法，支持保留self参数
+    """
+    def decorator(func):
+        def wrapper(self, *args, **kwargs):
+            try:
+                return func(self, *args, **kwargs)
+            except Exception as e:
+                # 捕获所有异常
+                import traceback
+                
+                # 打印详细的错误信息到stderr
+                traceback.print_exc(file=sys.stderr)
+                
+                # 处理异常
+                if fatal:
+                    # 致命异常，重新抛出
+                    raise
+                else:
+                    # 非致命异常，返回默认值
+                    return default_return
+        return wrapper
+    return decorator
+
+
 # --------------------------------------------------------------------
 # Public interface.
 
+@_regex_exception_handler(fatal=False, default_return=None)
 def match(pattern, string, flags=0, pos=None, endpos=None, partial=False,
   concurrent=None, timeout=None, ignore_unused=False, **kwargs):
     """Try to apply the pattern at the start of the string, returning a match
@@ -253,6 +317,7 @@ def match(pattern, string, flags=0, pos=None, endpos=None, partial=False,
     pat = _compile(pattern, flags, ignore_unused, kwargs, True)
     return pat.match(string, pos, endpos, concurrent, partial, timeout)
 
+@_regex_exception_handler(fatal=False, default_return=None)
 def fullmatch(pattern, string, flags=0, pos=None, endpos=None, partial=False,
   concurrent=None, timeout=None, ignore_unused=False, **kwargs):
     """Try to apply the pattern against all of the string, returning a match
@@ -260,6 +325,7 @@ def fullmatch(pattern, string, flags=0, pos=None, endpos=None, partial=False,
     pat = _compile(pattern, flags, ignore_unused, kwargs, True)
     return pat.fullmatch(string, pos, endpos, concurrent, partial, timeout)
 
+@_regex_exception_handler(fatal=False, default_return=None)
 def search(pattern, string, flags=0, pos=None, endpos=None, partial=False,
   concurrent=None, timeout=None, ignore_unused=False, **kwargs):
     """Search through string looking for a match to the pattern, returning a
@@ -267,6 +333,7 @@ def search(pattern, string, flags=0, pos=None, endpos=None, partial=False,
     pat = _compile(pattern, flags, ignore_unused, kwargs, True)
     return pat.search(string, pos, endpos, concurrent, partial, timeout)
 
+@_regex_exception_handler(fatal=False, default_return="")
 def sub(pattern, repl, string, count=0, flags=0, pos=None, endpos=None,
   concurrent=None, timeout=None, ignore_unused=False, **kwargs):
     """Return the string obtained by replacing the leftmost (or rightmost with a
@@ -277,6 +344,7 @@ def sub(pattern, repl, string, count=0, flags=0, pos=None, endpos=None,
     pat = _compile(pattern, flags, ignore_unused, kwargs, True)
     return pat.sub(repl, string, count, pos, endpos, concurrent, timeout)
 
+@_regex_exception_handler(fatal=False, default_return="")
 def subf(pattern, format, string, count=0, flags=0, pos=None, endpos=None,
   concurrent=None, timeout=None, ignore_unused=False, **kwargs):
     """Return the string obtained by replacing the leftmost (or rightmost with a
@@ -287,6 +355,7 @@ def subf(pattern, format, string, count=0, flags=0, pos=None, endpos=None,
     pat = _compile(pattern, flags, ignore_unused, kwargs, True)
     return pat.subf(format, string, count, pos, endpos, concurrent, timeout)
 
+@_regex_exception_handler(fatal=False, default_return=("", 0))
 def subn(pattern, repl, string, count=0, flags=0, pos=None, endpos=None,
   concurrent=None, timeout=None, ignore_unused=False, **kwargs):
     """Return a 2-tuple containing (new_string, number). new_string is the string
@@ -299,6 +368,7 @@ def subn(pattern, repl, string, count=0, flags=0, pos=None, endpos=None,
     pat = _compile(pattern, flags, ignore_unused, kwargs, True)
     return pat.subn(repl, string, count, pos, endpos, concurrent, timeout)
 
+@_regex_exception_handler(fatal=False, default_return=("", 0))
 def subfn(pattern, format, string, count=0, flags=0, pos=None, endpos=None,
   concurrent=None, timeout=None, ignore_unused=False, **kwargs):
     """Return a 2-tuple containing (new_string, number). new_string is the string
@@ -311,6 +381,7 @@ def subfn(pattern, format, string, count=0, flags=0, pos=None, endpos=None,
     pat = _compile(pattern, flags, ignore_unused, kwargs, True)
     return pat.subfn(format, string, count, pos, endpos, concurrent, timeout)
 
+@_regex_exception_handler(fatal=False, default_return=[])
 def split(pattern, string, maxsplit=0, flags=0, concurrent=None, timeout=None,
   ignore_unused=False, **kwargs):
     """Split the source string by the occurrences of the pattern, returning a
@@ -322,12 +393,14 @@ def split(pattern, string, maxsplit=0, flags=0, concurrent=None, timeout=None,
     pat = _compile(pattern, flags, ignore_unused, kwargs, True)
     return pat.split(string, maxsplit, concurrent, timeout)
 
+@_regex_exception_handler(fatal=False, default_return=iter([]))
 def splititer(pattern, string, maxsplit=0, flags=0, concurrent=None,
   timeout=None, ignore_unused=False, **kwargs):
     "Return an iterator yielding the parts of a split string."
     pat = _compile(pattern, flags, ignore_unused, kwargs, True)
     return pat.splititer(string, maxsplit, concurrent, timeout)
 
+@_regex_exception_handler(fatal=False, default_return=[])
 def findall(pattern, string, flags=0, pos=None, endpos=None, overlapped=False,
   concurrent=None, timeout=None, ignore_unused=False, **kwargs):
     """Return a list of all matches in the string. The matches may be overlapped
@@ -337,6 +410,7 @@ def findall(pattern, string, flags=0, pos=None, endpos=None, overlapped=False,
     pat = _compile(pattern, flags, ignore_unused, kwargs, True)
     return pat.findall(string, pos, endpos, overlapped, concurrent, timeout)
 
+@_regex_exception_handler(fatal=False, default_return=iter([]))
 def finditer(pattern, string, flags=0, pos=None, endpos=None, overlapped=False,
   partial=False, concurrent=None, timeout=None, ignore_unused=False, **kwargs):
     """Return an iterator over all matches in the string. The matches may be
@@ -346,12 +420,14 @@ def finditer(pattern, string, flags=0, pos=None, endpos=None, overlapped=False,
     return pat.finditer(string, pos, endpos, overlapped, concurrent, partial,
       timeout)
 
+@_regex_exception_handler(fatal=True, default_return=None)
 def compile(pattern, flags=0, ignore_unused=False, cache_pattern=None, **kwargs):
     "Compile a regular expression pattern, returning a pattern object."
     if cache_pattern is None:
         cache_pattern = _cache_all
     return _compile(pattern, flags, ignore_unused, kwargs, cache_pattern)
 
+@_regex_exception_handler(fatal=False, default_return=None)
 def purge():
     "Clear the regular expression cache"
     _cache.clear()
@@ -360,6 +436,7 @@ def purge():
 # Whether to cache all patterns.
 _cache_all = True
 
+@_regex_exception_handler(fatal=False, default_return=None)
 def cache_all(value=True):
     """Sets whether to cache all patterns, even those are compiled explicitly.
     Passing None has no effect, but returns the current setting."""
@@ -370,10 +447,12 @@ def cache_all(value=True):
 
     _cache_all = value
 
+@_regex_exception_handler(fatal=True, default_return=None)
 def template(pattern, flags=0):
     "Compile a template pattern, returning a pattern object."
     return _compile(pattern, flags | TEMPLATE, False, {}, False)
 
+@_regex_exception_handler(fatal=False, default_return="")
 def escape(pattern, special_only=True, literal_spaces=False):
     """Escape a string for use as a literal in a pattern. If special_only is
     True, escape only special characters, else escape all non-alphanumeric
@@ -446,6 +525,7 @@ _locale_sensitive = {}
 _MAXCACHE = 500
 _MAXREPCACHE = 500
 
+@_regex_exception_handler(fatal=True, default_return=None)
 def _compile(pattern, flags, ignore_unused, kwargs, cache_it):
     "Compiles a regular expression to a PatternObject."
 
@@ -671,6 +751,7 @@ def _compile(pattern, flags, ignore_unused, kwargs, cache_it):
 
     return compiled_pattern
 
+@_regex_exception_handler(fatal=True, default_return=None)
 def _compile_replacement_helper(pattern, template):
     "Compiles a replacement template."
     # This function is called by the _regex module.
