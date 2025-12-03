@@ -18,7 +18,8 @@ import string
 import unicodedata
 from collections import defaultdict
 
-from regex import _regex
+from . import _regex
+from ._logging import catch_exceptions
 
 __all__ = ["A", "ASCII", "B", "BESTMATCH", "D", "DEBUG", "E", "ENHANCEMATCH",
   "F", "FULLCASE", "I", "IGNORECASE", "L", "LOCALE", "M", "MULTILINE", "P",
@@ -4445,6 +4446,7 @@ def _check_group_features(info, parsed):
     info.call_refs = call_refs
     info.additional_groups = additional_groups
 
+@catch_exceptions(return_default=(0, (), 0), fatal=False)
 def _get_required_string(parsed, flags):
     "Gets the required string and related info of a parsed pattern."
 
