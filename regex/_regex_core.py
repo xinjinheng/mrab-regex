@@ -24,7 +24,7 @@ __all__ = ["A", "ASCII", "B", "BESTMATCH", "D", "DEBUG", "E", "ENHANCEMATCH",
   "F", "FULLCASE", "I", "IGNORECASE", "L", "LOCALE", "M", "MULTILINE", "P",
   "POSIX", "R", "REVERSE", "S", "DOTALL", "T", "TEMPLATE", "U", "UNICODE",
   "V0", "VERSION0", "V1", "VERSION1", "W", "WORD", "X", "VERBOSE", "error",
-  "Scanner", "RegexFlag"]
+  "RegexRuntimeError", "Scanner", "RegexFlag"]
 
 # The regex exception.
 class error(Exception):
@@ -51,9 +51,21 @@ class error(Exception):
             message = "{} at position {}".format(message, pos)
 
             if newline in pattern:
-                message += " (line {}, column {})".format(self.lineno,
+                message += " (line {}, column {}) ".format(self.lineno,
                   self.colno)
 
+        Exception.__init__(self, message)
+
+# The regex runtime exception.
+class RegexRuntimeError(Exception):
+    """Exception raised for runtime errors in the regex module.
+
+    Attributes:
+        msg: The error message
+    """
+
+    def __init__(self, message):
+        self.msg = message
         Exception.__init__(self, message)
 
 # The exception for when a positional flag has been turned on in the old
